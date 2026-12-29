@@ -166,128 +166,258 @@ Timestamps in the samples range from **2019 to 2026**.
 
 \---
 
-## 1\. `orders`
+## 1. `orders`
 
 **Purpose:** one customer checkout, with its overall status and fulfilment dates.
 **Grain:** one row per order.
-**Primary key:** `order\_id`
-**Foreign keys:** `user\_id` → `users.id`
+**Primary key:** `order_id`
+**Foreign keys:** `user_id` → `users.id`
 
-|Column|Data type|Meaning|Example or allowed values|Notes|
-|-|-|-|-|-|
-|`order\_id`|INT64|Unique order ID|70, 75, 113|PK|
-|`user\_id`|INT64|Customer who placed the order|55, 58, 90|FK → `users.id`|
-|`status`|STRING|Order status|Shipped (37,432), Complete (31,337), Processing (24,874), Cancelled (18,511), Returned (12,536)|Order level; may differ from its items' statuses **(inferred)**|
-|`gender`|STRING|Customer's gender|M (62,373), F (62,317)|Copy of `users.gender` **(inferred)**; use `users` instead|
-|`created\_at`|TIMESTAMP|When the order was placed|2026-01-01 23:01:34 UTC||
-|`returned\_at`|TIMESTAMP|When the order was returned|(null in sample)|Expected filled only when status = Returned **(inferred)**|
-|`shipped\_at`|TIMESTAMP|When the order shipped|(null in sample)|Null for Cancelled orders (confirmed)|
-|`delivered\_at`|TIMESTAMP|When the order was delivered|(null in sample)|Null for Cancelled orders (confirmed)|
-|`num\_of\_item`|INT64|Number of items in the order|1, 2|Should equal the order's row count in `order\_items` **(inferred)**|
+| Column         | Data type | Meaning                       | Example or allowed values (As of Dec 22, 2026)                                                  | Notes                                                                                                                                                           |
+| -------------- | --------- | ----------------------------- | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `order_id`     | INT64     | Unique order ID               | 70, 75, 113                                                                                     | PK                                                                                                                                                              |
+| `user_id`      | INT64     | Customer who placed the order | 55, 58, 90                                                                                      | FK → `users.id`                                                                                                                                                 |
+| `status`       | STRING    | Order status                  | Shipped (37,432), Complete (31,337), Processing (24,874), Cancelled (18,511), Returned (12,536) | Lifecycle: Processing → Shipped → Complete → Returned;<br />Cancelled happens before shipping.<br /><br />Order level; always matches item status**(verified)** |
+| `gender`       | STRING    | Customer's gender             | M (62,373), F (62,317)                                                                          | Copy of `users.gender` **(verified)**; use `users` instead                                                                                                      |
+| `created_at`   | TIMESTAMP | When the order was placed     | 2025-09-23 04:05:06 UTC                                                                         |                                                                                                                                                                 |
+| `returned_at`  | TIMESTAMP | When the order was returned   | 2025-09-27 03:29:06 UTC                                                                         | Filled only for Returned orders (verified)                                                                                                                      |
+| `shipped_at`   | TIMESTAMP | When the order shipped        | 2025-09-23 13:43:06 UTC                                                                         | Filled only for Shipped, Complete and Returned orders.(verified)                                                                                                |
+| `delivered_at` | TIMESTAMP | When the order was delivered  | 2025-09-25 15:26:06 UTC                                                                         | Filled only for Complete and Returned orders (verified)                                                                                                         |
+| `num_of_item`  | INT64     | Number of items in the order  | 1, 2                                                                                            | Equals order's row count in `order_items` **(verified)**                                                                                                        |
 
-⚠️ **GAP:** all five sample rows are Cancelled orders, so how timestamps behave for Shipped, Complete and Returned orders isn't shown.
+### Verification Checks
 
+#### Primary Key Check
 ```sql
 -- PK check: both numbers should match
-SELECT COUNT(\*) AS total\_rows, COUNT(DISTINCT order\_id) AS distinct\_ids
-FROM `bigquery-public-data.thelook\_ecommerce.orders`;
+SELECT COUNT(*) AS total_rows, COUNT(DISTINCT order_id) AS distinct_ids
+FROM `bigquery-public-data.thelook_ecommerce.orders`; 
+```
 
+**Result(Dec 28,2026):** both numbers match hence `order_id` is verified as the primary key.
+
+#### Foreign Key Check
+```sql
 -- FK check: should return 0
-SELECT COUNT(\*) AS orphan\_rows
-FROM `bigquery-public-data.thelook\_ecommerce.orders` o
-LEFT JOIN `bigquery-public-data.thelook\_ecommerce.users` u ON o.user\_id = u.id
+SELECT COUNT(*) AS orphan_rows
+FROM `bigquery-public-data.thelook_ecommerce.orders` o
+LEFT JOIN `bigquery-public-data.thelook_ecommerce.users` u 
+ON o.user_id = u.id
 WHERE u.id IS NULL;
+```
 
--- num\_of\_item matches the actual item count? Should return 0
-SELECT COUNT(\*) AS mismatched\_orders
-FROM `bigquery-public-data.thelook\_ecommerce.orders` o
+**Result:(Dec 28,2026)** `Orphan_rows` returns 0 hence every `orders.user_id` exists in users, therefore `user_id` is verified as the foreign key. 
+
+
+#### Checking the claim: "`num_of_item` matches the actual item count"
+```sql
+-- num_of_item matches the actual item count? Should return 0
+SELECT COUNT(*) AS mismatched_orders
+FROM `bigquery-public-data.thelook_ecommerce.orders` o
 JOIN (
-  SELECT order\_id, COUNT(\*) AS item\_rows
-  FROM `bigquery-public-data.thelook\_ecommerce.order\_items`
-  GROUP BY order\_id
-) oi ON o.order\_id = oi.order\_id
-WHERE o.num\_of\_item != oi.item\_rows;
+  SELECT order_id, COUNT(*) AS item_rows
+  FROM `bigquery-public-data.thelook_ecommerce.order_items`
+  GROUP BY order_id
+) oi ON o.order_id = oi.order_id
+WHERE o.num_of_item != oi.item_rows;
+```
 
+**Result:(Dec 28,2026)** `mismatched_orders` returns 0 therefore the claim " `number_of_item` matches the actual item count" has been verified.
+
+
+#### Timestamp and lifecycle verification.
+
+```sql
 -- Which timestamps are filled for each status?
 SELECT status,
-       COUNT(\*) AS orders,
-       COUNTIF(shipped\_at IS NOT NULL) AS has\_shipped,
-       COUNTIF(delivered\_at IS NOT NULL) AS has\_delivered,
-       COUNTIF(returned\_at IS NOT NULL) AS has\_returned
-FROM `bigquery-public-data.thelook\_ecommerce.orders`
+       COUNT(*) AS orders,
+       COUNTIF(shipped_at IS NOT NULL) AS has_shipped,
+       COUNTIF(delivered_at IS NOT NULL) AS has_delivered,
+       COUNTIF(returned_at IS NOT NULL) AS has_returned
+FROM `bigquery-public-data.thelook_ecommerce.orders`
 GROUP BY status;
 ```
 
-\---
+| `status`   | `shipped_at` | `delivered_at` | `returned_at` |
+| ---------- | ------------ | -------------- | ------------- |
+| Processing | ✗            | ✗              | ✗             |
+| Shipped    | ✓            | ✗              | ✗             |
+| Complete   | ✓            | ✓              | ✗             |
+| Returned   | ✓            | ✓              | ✓             |
+| Cancelled  | ✗            | ✗              | ✗             |
 
-## 2\. `order\_items`
+**Result (Dec 28,2026):** Each timestamp is filled exactly when the order reaches that stage, with no exceptions.The timestamp examples now come from one order and read in the right order (created → shipped → delivered → returned).
 
-**Purpose:** each individual item sold within an order, with its price and fulfilment dates.
-**Grain:** one row per item sold, i.e. one physical inventory unit **(inferred from `inventory\_item\_id`)**.
-**Primary key:** `id`
-**Foreign keys:** `order\_id` → `orders.order\_id`; `user\_id` → `users.id`; `product\_id` → `products.id`; `inventory\_item\_id` → `inventory\_items.id`
+**Lifecycle:** Processing → Shipped → Complete → (Returned), and Cancelled happens before shipping. (verified)
 
-|Column|Data type|Meaning|Example or allowed values|Notes|
-|-|-|-|-|-|
-|`id`|INT64|Unique order-line ID|34687, 116804, 48856|PK|
-|`order\_id`|INT64|Order this item belongs to|24009, 80612|FK → `orders.order\_id`|
-|`user\_id`|INT64|Customer who bought it|19278, 64662|Copy of `orders.user\_id` **(inferred)**|
-|`product\_id`|INT64|Product sold|14235|FK → `products.id`|
-|`inventory\_item\_id`|INT64|Physical unit sold|93841, 314936|FK → `inventory\_items.id`; unique per row **(inferred)**|
-|`status`|STRING|Item status|Shipped (54,089), Complete (45,382), Processing (35,989), Cancelled (26,886), Returned (18,263)|Use this for item-level revenue and returns|
-|`created\_at`|TIMESTAMP|When the item was ordered|2022-09-27 05:56:24 UTC||
-|`shipped\_at`|TIMESTAMP|When it shipped|2026-06-01 20:42:27 UTC|Null for Cancelled and Processing (confirmed in sample)|
-|`delivered\_at`|TIMESTAMP|When it was delivered|2026-06-03 20:50:27 UTC|Filled for the Complete row only; 2 days after shipping|
-|`returned\_at`|TIMESTAMP|When it was returned|(null in sample)|Expected filled only when status = Returned **(inferred)**|
-|`sale\_price`|FLOAT64|Price the customer paid|0.0199999995529651|**Float noise** (= $0.02). **Cancelled items still have a price** (confirmed). Currency not stated; USD **(inferred)**. No cost column: get cost from `products` or `inventory\_items`|
 
-Notes:
-
-* Row count (180,609) exactly matches `purchase` events, so there's likely one purchase event per item sold **(inferred)**.
-* All three samples are product 14235 at $0.02, which is implausibly cheap for clothing.
-
-⚠️ **GAP:** no Returned item in the samples, so how `returned\_at` is filled isn't shown. Also not shown: whether `sale\_price` equals `products.retail\_price` (i.e. whether discounts exist).
+#### Checking if gender column is match for `users.gender`
 
 ```sql
--- PK check
-SELECT COUNT(\*) AS total\_rows, COUNT(DISTINCT id) AS distinct\_ids
-FROM `bigquery-public-data.thelook\_ecommerce.order\_items`;
-
--- Each inventory unit sold only once? Both numbers should match
-SELECT COUNT(\*) AS total\_rows, COUNT(DISTINCT inventory\_item\_id) AS distinct\_units
-FROM `bigquery-public-data.thelook\_ecommerce.order\_items`;
-
--- FK checks: each should return 0
-SELECT COUNT(\*) FROM `bigquery-public-data.thelook\_ecommerce.order\_items` oi
-LEFT JOIN `bigquery-public-data.thelook\_ecommerce.orders` o ON oi.order\_id = o.order\_id
-WHERE o.order\_id IS NULL;
-
-SELECT COUNT(\*) FROM `bigquery-public-data.thelook\_ecommerce.order\_items` oi
-LEFT JOIN `bigquery-public-data.thelook\_ecommerce.products` p ON oi.product\_id = p.id
-WHERE p.id IS NULL;
-
-SELECT COUNT(\*) FROM `bigquery-public-data.thelook\_ecommerce.order\_items` oi
-LEFT JOIN `bigquery-public-data.thelook\_ecommerce.inventory\_items` ii ON oi.inventory\_item\_id = ii.id
-WHERE ii.id IS NULL;
-
--- user\_id always matches the order's user? Should return 0
-SELECT COUNT(\*) FROM `bigquery-public-data.thelook\_ecommerce.order\_items` oi
-JOIN `bigquery-public-data.thelook\_ecommerce.orders` o ON oi.order\_id = o.order\_id
-WHERE oi.user\_id != o.user\_id;
-
--- Price range and near-zero prices
-SELECT MIN(sale\_price) AS min\_price, MAX(sale\_price) AS max\_price,
-       COUNTIF(sale\_price < 1) AS items\_under\_1\_dollar
-FROM `bigquery-public-data.thelook\_ecommerce.order\_items`;
-
--- Discounts? Count items sold below list price
-SELECT COUNTIF(ROUND(oi.sale\_price, 2) < ROUND(p.retail\_price, 2)) AS discounted\_items,
-       COUNT(\*) AS total\_items
-FROM `bigquery-public-data.thelook\_ecommerce.order\_items` oi
-JOIN `bigquery-public-data.thelook\_ecommerce.products` p ON oi.product\_id = p.id;
+SELECT COUNT(*) AS gender_mismatches
+FROM `bigquery-public-data.thelook_ecommerce.orders` o
+JOIN `bigquery-public-data.thelook_ecommerce.users` u ON o.user_id = u.id
+WHERE o.gender != u.gender;
 ```
 
-\---
+**Result(Dec 28,2026):** gender_mismatches results as 0 hence gender column is a match for `users.gender`.
+
+#### Filling values for "example or allowed values" column in the table
+
+```sql
+SELECT created_at, shipped_at, delivered_at, returned_at
+FROM `bigquery-public-data.thelook_ecommerce.orders`
+WHERE status = 'Returned'
+LIMIT 1;
+```
+
+**Result(Dec 28,2026):** The "example or allowed values" is populated by the results of this query.
+
+---
+## 2. `order_items`
+
+**Purpose:** each individual item sold within an order, with its price and fulfilment dates.
+**Grain:** one row per item sold, i.e. one physical inventory unit **(verified)**.
+**Primary key:** `id`
+**Foreign keys:** `order_id` → `orders.order_id`; `user_id` → `users.id`; `product_id` → `products.id`; `inventory_item_id` → `inventory_items.id`
+
+| Column              | Data type | Meaning                    | Example or allowed values (As of Dec 22, 2026)                                                  | Notes                                                                                                                                                                                                                                           |
+| ------------------- | --------- | -------------------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                | INT64     | Unique order-line ID       | 34687, 116804, 48856                                                                            | PK                                                                                                                                                                                                                                              |
+| `order_id`          | INT64     | Order this item belongs to | 24009, 80612                                                                                    | FK → `orders.order_id`                                                                                                                                                                                                                          |
+| `user_id`           | INT64     | Customer who bought it     | 19278, 64662                                                                                    | Copy of `orders.user_id` **(verified)**                                                                                                                                                                                                         |
+| `product_id`        | INT64     | Product sold               | 14235                                                                                           | FK → `products.id`                                                                                                                                                                                                                              |
+| `inventory_item_id` | INT64     | Physical unit sold         | 93841, 314936                                                                                   | FK → `inventory_items.id`; unique per row **(verified)**                                                                                                                                                                                        |
+| `status`            | STRING    | Item status                | Shipped (54,089), Complete (45,382), Processing (35,989), Cancelled (26,886), Returned (18,263) | Use this for item-level revenue and returns                                                                                                                                                                                                     |
+| `created_at`        | TIMESTAMP | When the item was ordered  | 2025-12-11 00:00:08 UTC                                                                         |                                                                                                                                                                                                                                                 |
+| `shipped_at`        | TIMESTAMP | When it shipped            | 2025-12-12 05:47:02 UTC                                                                         | Filled only for Shipped, Complete and Returned items **(verified)**                                                                                                                                                                             |
+| `delivered_at`      | TIMESTAMP | When it was delivered      | 2025-12-16 00:29:02 UTC                                                                         | Filled only for Complete and Returned items **(verified)**                                                                                                                                                                                      |
+| `returned_at`       | TIMESTAMP | When it was returned       | 2025-12-18 16:04:02 UTC                                                                         | Filled only for Returned items **(verified)**                                                                                                                                                                                                   |
+| `sale_price`        | FLOAT64   | Price the customer paid    | 0.0199999995529651                                                                              | **Float noise** (= $0.02). **Cancelled items still have a price** (confirmed). No discounts: always equals `retail_price` **(verified)**. Currency not stated; USD **(assumed)**. No cost column: get cost from `products` or `inventory_items` |
+
+### Verification Checks
+
+#### Purchase events match `order_items` rows.
+```sql
+-- Does the number of purchase events equal the number of items sold?
+SELECT
+  (SELECT COUNT(*) FROM `bigquery-public-data.thelook_ecommerce.order_items`) AS order_items_rows,
+  (SELECT COUNT(*) FROM `bigquery-public-data.thelook_ecommerce.events`
+   WHERE event_type = 'purchase') AS purchase_events;
+```
+
+**Result (Dec 28, 2026):** `order_items_rows` equals `purchase_events` therefore it is verified that there is one purchase event per item sold.
+#### Primary Key Check 
+```sql
+-- PK check
+SELECT COUNT(*) AS total_rows, COUNT(DISTINCT id) AS distinct_ids
+FROM `bigquery-public-data.thelook_ecommerce.order_items`;
+```
+**Result (Dec 28, 2026):** `total_rows` matches `distinct_ids` hence `id` is verified as the primary key.
+
+#### Check to see if each inventory unit is only sold once
+```sql
+-- Each inventory unit sold only once? Both numbers should match
+SELECT COUNT(*) AS total_rows, COUNT(DISTINCT inventory_item_id) AS distinct_units
+FROM `bigquery-public-data.thelook_ecommerce.order_items`;
+```
+**Result (Dec 28, 2026):** `total_rows` matches `distinct_units` hence each unit is only sold once.
+
+#### Foreign Key Checks
+
+**Verifying `order_id` as the foreign key of `orders`**
+```sql
+-- FK checks: each should return 0
+SELECT COUNT(*) FROM `bigquery-public-data.thelook_ecommerce.order_items` oi
+LEFT JOIN `bigquery-public-data.thelook_ecommerce.orders` o ON oi.order_id = o.order_id
+WHERE o.order_id IS NULL;
+```
+**Result (Dec 28, 2026):** The result is 0, hence `order_items.order_id` exists in `orders`, therefore `order_id` is verified as the foreign key to `orders`.
+
+
+**Verifying `product_id` as the foreign key of `products`**
+```sql
+SELECT COUNT(*) FROM `bigquery-public-data.thelook_ecommerce.order_items` oi
+LEFT JOIN `bigquery-public-data.thelook_ecommerce.products` p ON oi.product_id = p.id
+WHERE p.id IS NULL;
+```
+
+**Result (Dec 28, 2026):** The result is 0, hence `order_items.product_id` exists in `products`, therefore `product_id` is verified as the foreign key to `products`.
+
+
+**Verifying `inventory_item_id` as the foreign key of `inventory_items`**
+```sql
+SELECT COUNT(*) FROM `bigquery-public-data.thelook_ecommerce.order_items` oi
+LEFT JOIN `bigquery-public-data.thelook_ecommerce.inventory_items` ii ON oi.inventory_item_id = ii.id
+WHERE ii.id IS NULL;
+```
+**Result (Dec 28, 2026):** The result is 0, hence `order_items.inventory_item_id` exists in `inventory_items`, therefore `inventory_item_id` is verified as the foreign key to `inventory_items`.
+
+#### Verifying whether `order_items.user_id` matches its order's users.
+```sql
+-- user_id always matches the order's user? Should return 0
+SELECT COUNT(*) FROM `bigquery-public-data.thelook_ecommerce.order_items` oi
+JOIN `bigquery-public-data.thelook_ecommerce.orders` o ON oi.order_id = o.order_id
+WHERE oi.user_id != o.user_id;
+```
+**Result (Dec 28, 2026):** The result is 0, hence `order_items.user_id` matches its orders users, therefore `user_id` is verified as the copy of  `orders.user_id`.
+
+#### Identifying price range of items and items under $1.
+```sql
+-- Price range and near-zero prices
+SELECT MIN(sale_price) AS min_price, MAX(sale_price) AS max_price,
+       COUNTIF(sale_price < 1) AS items_under_1_dollar
+FROM `bigquery-public-data.thelook_ecommerce.order_items`;
+```
+**Result (Dec 28, 2026):** The `min_price` came out as `0.0199999995529651` and the `max_price` came out as `999.00` hence the price range is: $0.02 to $999.00.
+Number of items under $1: 20
+
+#### Verification for existence of discounted items
+```sql
+-- Discounts? Count items sold below list price
+SELECT COUNTIF(ROUND(oi.sale_price, 2) < ROUND(p.retail_price, 2)) AS discounted_items,
+       COUNT(*) AS total_items
+FROM `bigquery-public-data.thelook_ecommerce.order_items` oi
+JOIN `bigquery-public-data.thelook_ecommerce.products` p ON oi.product_id = p.id;
+```
+
+**Result (Dec 28, 2026):** `discounted_item` returns 0, hence no items are sold below the list price.
+
+#### Timestamp and lifecycle verification.
+```sql
+-- Which timestamps are filled for each item status?
+SELECT status,
+       COUNT(*) AS items,
+       COUNTIF(shipped_at IS NOT NULL) AS has_shipped,
+       COUNTIF(delivered_at IS NOT NULL) AS has_delivered,
+       COUNTIF(returned_at IS NOT NULL) AS has_returned
+FROM `bigquery-public-data.thelook_ecommerce.order_items`
+GROUP BY status;
+```
+
+**Result (Dec 28, 2026):** each timestamp is filled for exactly the items that reached that stage, with no exceptions. This is the same lifecycle as `orders`.
+
+| `status`   | `has_shipped` | `has_delivered` | `has_returned` |
+| ---------- | ------------- | --------------- | -------------- |
+| Processing | ✗             | ✗               | ✗              |
+| Shipped    | ✓             | ✗               | ✗              |
+| Complete   | ✓             | ✓               | ✗              |
+| Returned   | ✓             | ✓               | ✓              |
+| Cancelled  | ✗             | ✗               | ✗              |
+
+#### Filling values for "example or allowed values" column in the table
+
+```sql
+-- One returned item, so all four timestamps are filled and in order
+SELECT created_at, shipped_at, delivered_at, returned_at
+FROM `bigquery-public-data.thelook_ecommerce.order_items`
+WHERE status = 'Returned'
+LIMIT 1;
+```
+**Result (Dec 28, 2026):** Example or allowed values is populated with the result of this query.
+
+
+---
 
 ## 3\. `users`
 

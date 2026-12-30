@@ -3,7 +3,7 @@
 Google's public BigQuery dataset for a **synthetic** online clothing retailer: 7 tables covering customers, products, inventory, orders and website activity. This document records what each table holds, how the tables connect, and the data-quality issues to handle before building the star schema and Power BI dashboard (revenue, margin, returns, retention).
 
 ### Sources:
-- **Column List:** `bigquery-public-data-thelook_ecommerce.INFORMATION_SCHEMA.COLUMNS`
+- **Column List:** `bigquery-public-data.thelook_ecommerce.INFORMATION_SCHEMA.COLUMNS`
 - **Value count and sample rows:** Profiling queries in SQL folder.
 - Collected December 2026, thelook is generated overtime, so count will drift.
 
@@ -13,7 +13,8 @@ Google's public BigQuery dataset for a **synthetic** online clothing retailer: 7
 **Verification Query:** 
 ```sql
 SELECT COUNT(*) AS rows_, COUNT(DISTINCT id) AS ids, COUNT(DISTINCT inventory_item_id) AS units
-FROM bigquery-public-data.thelook_ecommerce.order_items; ```
+FROM `bigquery-public-data.thelook_ecommerce.order_items`; 
+```
 
 **Result (Dec 27th, 2026):** All 3 columns return 181494 rows.
 
@@ -27,18 +28,19 @@ SELECT status, COUNT(*) AS items,
        COUNTIF(sale_price IS NULL OR sale_price = 0) AS no_price,
        ROUND(SUM(sale_price), 2) AS total_price
 FROM `bigquery-public-data.thelook_ecommerce.order_items`
-GROUP BY status;```
+GROUP BY status;
+```
 
 **Result (Dec 28, 2026):**
 
-| Status | Items | No price | Total sale_price |
-| --- | --- | --- | --- |
-| Shipped | 54,491 | 0 | $3,276,032.22 |
-| Complete | 45,631 | 0 | $2,704,829.95 |
-| Processing | 36,590 | 0 | $2,202,140.64 |
-| Cancelled | 27,309 | 0 | $1,611,106.74 |
-| Returned | 18,081 | 0 | $1,098,398.96 |
-| **Total** | **182,102** | **0** | **$10,892,508.51** |
+| Status     | Items       | No price | Total sale_price   |
+| ---------- | ----------- | -------- | ------------------ |
+| Shipped    | 54,491      | 0        | $3,276,032.22      |
+| Complete   | 45,631      | 0        | $2,704,829.95      |
+| Processing | 36,590      | 0        | $2,202,140.64      |
+| Cancelled  | 27,309      | 0        | $1,611,106.74      |
+| Returned   | 18,081      | 0        | $1,098,398.96      |
+| **Total**  | **182,102** | **0**    | **$10,892,508.51** |
 
 **Conclusion:** Confirmed, and it applies to Returned items too. Every item has a price, whatever its status. Summing all `sale_price` would report **$10.89M**, but **$2.71M (24.9%)** of that comes from Cancelled ($1.61M) and Returned ($1.10M) items that never became real revenue. Revenue measures must exclude these statuses.
 
@@ -47,11 +49,12 @@ GROUP BY status;```
 **Verification Query:**
 ```sql
 SELECT COUNTIF(sale_price != ROUND(sale_price, 2)) AS noisy_prices, COUNT(*) AS total
-FROM `bigquery-public-data.thelook_ecommerce.order_items`;```
+FROM `bigquery-public-data.thelook_ecommerce.order_items`;
+```
 
 **Result (Dec 28, 2026):** 97,837 of 182,102 prices (**53.7%**) are not clean 2-decimal values.
 
-**Conclusion:**Confirmed. More than half of all sale prices carry floating-point noise (e.g. 5.95 stored as 5.9499998092651367). Each error is tiny, but it causes two real problems:
+**Conclusion:** Confirmed. More than half of all sale prices carry floating-point noise (e.g. 5.95 stored as 5.9499998092651367). Each error is tiny, but it causes two real problems:
 - **Totals drift** by fractions of a cent, so SQL and Power BI totals may not match exactly.
 - **Exact comparisons fail**: `WHERE sale_price = 5.95` can miss rows that should match.
 
@@ -62,7 +65,8 @@ FROM `bigquery-public-data.thelook_ecommerce.order_items`;```
 **Verification Query:**
 ```sql
 SELECT MIN(sale_price) AS min_price, COUNTIF(sale_price < 1) AS under_1_dollar
-FROM `bigquery-public-data.thelook_ecommerce.order_items`;```
+FROM `bigquery-public-data.thelook_ecommerce.order_items`;
+```
 
 **Result (Dec 28, 2026):** 20 items sold under $1,  out of 182,102 (0.01%)
 
@@ -75,7 +79,8 @@ FROM `bigquery-public-data.thelook_ecommerce.order_items`;```
 SELECT ROUND(AVG(cost / retail_price), 3) AS avg_ratio,
        ROUND(MIN(cost / retail_price), 3) AS min_ratio,
        ROUND(MAX(cost / retail_price), 3) AS max_ratio
-FROM `bigquery-public-data.thelook_ecommerce.products`; ```
+FROM `bigquery-public-data.thelook_ecommerce.products`; 
+```
 
 **Result (Dec 28, 2026):** average 0.489, minimum 0.331, maximum 0.67 (across all products).
 
@@ -93,7 +98,8 @@ FROM `bigquery-public-data.thelook_ecommerce.inventory_items` ii
 JOIN `bigquery-public-data.thelook_ecommerce.products` p ON ii.product_id = p.id
 WHERE ii.cost != p.cost
    OR ii.product_category != p.category
-   OR ii.product_distribution_center_id != p.distribution_center_id;```
+   OR ii.product_distribution_center_id != p.distribution_center_id;
+```
 
 **Result (Dec 28, 2026):** 0 mismatches.
 
@@ -104,7 +110,8 @@ WHERE ii.cost != p.cost
 **Verification Query:**
 ```sql
 SELECT COUNTIF(sold_at IS NULL) AS unsold, COUNTIF(sold_at IS NOT NULL) AS sold
-FROM `bigquery-public-data.thelook_ecommerce.inventory_items`;```
+FROM `bigquery-public-data.thelook_ecommerce.inventory_items`;
+```
 
 **Result (Dec 28, 2026):** 309,825 unsold, 182,102 sold.
 
@@ -115,7 +122,8 @@ FROM `bigquery-public-data.thelook_ecommerce.inventory_items`;```
 **Verification Query:**
 ```sql
 SELECT COUNTIF(brand IS NULL) AS null_brand, COUNTIF(TRIM(brand) = '') AS empty_brand
-FROM `bigquery-public-data.thelook_ecommerce.products`;```
+FROM `bigquery-public-data.thelook_ecommerce.products`;
+```
 
 **Result (Dec 28, 2026):** 24 brands are NULL, 0 are empty strings.
 
@@ -134,14 +142,16 @@ FROM `bigquery-public-data.thelook_ecommerce.inventory_items` ii
 JOIN `bigquery-public-data.thelook_ecommerce.products` p ON ii.product_id = p.id
 WHERE ii.cost != p.cost
    OR ii.product_category != p.category
-   OR ii.product_distribution_center_id != p.distribution_center_id;```
+   OR ii.product_distribution_center_id != p.distribution_center_id;
+```
 
 **Verification Query(order vs item status):**
 ```sql
 SELECT COUNT(*) AS items_with_different_status
 FROM `bigquery-public-data.thelook_ecommerce.order_items` oi
 JOIN `bigquery-public-data.thelook_ecommerce.orders` o ON oi.order_id = o.order_id
-WHERE oi.status != o.status;```
+WHERE oi.status != o.status;
+```
 
 **Result (Dec 28, 2026):** 0 mismatches in both.
 
@@ -152,20 +162,19 @@ WHERE oi.status != o.status;```
 
 ## Table overview
 
-|Table|Rows|What one row is|Role in the star schema|
-|-|-|-|-|
-|`order\_items`|180,609|One item sold|**Main fact table**|
-|`orders`|124,690|One checkout|Order-level attributes (degenerate dimension)|
-|`users`|100,000|One customer|Customer dimension|
-|`products`|29,120|One product|Product dimension|
-|`inventory\_items`|487,094|One physical stock unit|Inventory fact (turnover, stock on hand)|
-|`distribution\_centers`|10|One warehouse|Warehouse dimension|
-|`events`|2,419,377|One website action|Clickstream fact (funnel, conversion)|
+| Table                  | Rows      | What one row is         | Role in the star schema                       |
+| ---------------------- | --------- | ----------------------- | --------------------------------------------- |
+| `order_items`          | 180,609   | One item sold           | **Main fact table**                           |
+| `orders`               | 124,690   | One checkout            | Order-level attributes (degenerate dimension) |
+| `users`                | 100,000   | One customer            | Customer dimension                            |
+| `products`             | 29,120    | One product             | Product dimension                             |
+| `inventory_items`      | 487,094   | One physical stock unit | Inventory fact (turnover, stock on hand)      |
+| `distribution_centers` | 10        | One warehouse           | Warehouse dimension                           |
+| `events`               | 2,419,377 | One website action      | Clickstream fact (funnel, conversion)         |
 
 Timestamps in the samples range from **2019 to 2026**.
 
-\---
-
+---
 ## 1. `orders`
 
 **Purpose:** one customer checkout, with its overall status and fulfilment dates.
@@ -416,230 +425,416 @@ LIMIT 1;
 ```
 **Result (Dec 28, 2026):** Example or allowed values is populated with the result of this query.
 
-
 ---
-
-## 3\. `users`
+## 3. `users`
 
 **Purpose:** registered customers, with demographics, location and how they first found the store.
 **Grain:** one row per customer.
 **Primary key:** `id`
 **Foreign keys:** none
 
-|Column|Data type|Meaning|Example or allowed values|Notes|
-|-|-|-|-|-|
-|`id`|INT64|Unique customer ID|31484, 76323, 10813|PK|
-|`first\_name`|STRING|First name|Robin, Wesley|Synthetic personal data|
-|`last\_name`|STRING|Last name|Moore, Griffin|Synthetic personal data|
-|`email`|STRING|Email address|robinmoore@example.org|Synthetic (example.org / example.com)|
-|`age`|INT64|Age in years|30, 59, 61|Fixed value; doesn't change over time **(inferred)**|
-|`gender`|STRING|Gender|M (50,018), F (49,982)|Source of truth for gender|
-|`state`|STRING|State or province|Acre (Brazil)|Includes non-US provinces|
-|`street\_address`|STRING|Street address|186 Ramos Lodge Suite 807|Synthetic personal data|
-|`postal\_code`|STRING|Postal code|69980-000|Correctly text (international formats)|
-|`city`|STRING|City|(null in all samples)|**Missing in every sample row**|
-|`country`|STRING|Country|China (33,944), United States (22,462), Brasil (14,504), South Korea (5,344), France (4,775), United Kingdom (4,620), Germany (4,107), Spain (4,055), Japan (2,471), Australia (2,239), Belgium (1,233), Poland (228), Colombia (13), Austria (3), España (2)|**"Spain" and "España" are duplicates**; "Brasil" is the Portuguese spelling|
-|`latitude`|FLOAT64|Location latitude|-8.065346116|Three different sample users share identical coordinates, so this is city or postal level, not the exact address **(inferred)**|
-|`longitude`|FLOAT64|Location longitude|-72.87094866|Same as above|
-|`traffic\_source`|STRING|How the customer signed up **(inferred)**|Search (70,107), Organic (14,974), Facebook (5,985), Email (4,940), Display (3,994)|**Different values from `events.traffic\_source`**|
-|`created\_at`|TIMESTAMP|Account creation time **(inferred)**|2025-01-31 05:07:00 UTC|Not the first order date|
-|`user\_geom`|GEOGRAPHY|Location as a point|POINT(-72.87094866 -8.065346116)|Same as lat/long (longitude listed first)|
-
+| Column           | Data type | Meaning                                   | Example or allowed values                                                                                                                                                                                                                                     | Notes                                                                            |
+| ---------------- | --------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `id`             | INT64     | Unique customer ID                        | 31484, 76323, 10813                                                                                                                                                                                                                                           | PK                                                                               |
+| `first_name`     | STRING    | First name                                | Robin, Wesley                                                                                                                                                                                                                                                 | Synthetic personal data                                                          |
+| `last_name`      | STRING    | Last name                                 | Moore, Griffin                                                                                                                                                                                                                                                | Synthetic personal data                                                          |
+| `email`          | STRING    | Email address                             | robinmoore@example.org                                                                                                                                                                                                                                        | Synthetic (example.org / example.com)                                            |
+| `age`            | INT64     | Age in years                              | 30, 59, 61                                                                                                                                                                                                                                                    | Fixed value; doesn't change over time **(inferred)**                             |
+| `gender`         | STRING    | Gender                                    | M (50,018), F (49,982)                                                                                                                                                                                                                                        | Source of truth for gender                                                       |
+| `state`          | STRING    | State or province                         | Acre (Brazil)                                                                                                                                                                                                                                                 | Includes non-US provinces                                                        |
+| `street_address` | STRING    | Street address                            | 186 Ramos Lodge Suite 807                                                                                                                                                                                                                                     | Synthetic personal data                                                          |
+| `postal_code`    | STRING    | Postal code                               | 69980-000                                                                                                                                                                                                                                                     | Correctly text (international formats)                                           |
+| `city`           | STRING    | City                                      | Birmingham, Rio Branco                                                                                                                                                                                                                                        | Missing for 989 users (0.99%)                                                    |
+| `country`        | STRING    | Country                                   | China (33,944), United States (22,462), Brasil (14,504), South Korea (5,344), France (4,775), United Kingdom (4,620), Germany (4,107), Spain (4,055), Japan (2,471), Australia (2,239), Belgium (1,233), Poland (228), Colombia (13), Austria (3), España (2) | **"Spain" and "España" are duplicates**; "Brasil" is the Portuguese spelling     |
+| `latitude`       | FLOAT64   | Location latitude                         | -8.065346116                                                                                                                                                                                                                                                  | 16,349 distinct points for 100,000 users, so city or postal level **(verified)** |
+| `longitude`      | FLOAT64   | Location longitude                        | -72.87094866                                                                                                                                                                                                                                                  | Same as above                                                                    |
+| `traffic_source` | STRING    | How the customer signed up **(inferred)** | Search (70,107), Organic (14,974), Facebook (5,985), Email (4,940), Display (3,994)                                                                                                                                                                           | **Different values from `events.traffic_source`**                                |
+| `created_at`     | TIMESTAMP | Account creation time **(verified)**      | 2025-01-31 05:07:00 UTC                                                                                                                                                                                                                                       | Not the first order date                                                         |
+| `user_geom`      | GEOGRAPHY | Location as a point                       | POINT(-72.87094866 -8.065346116)                                                                                                                                                                                                                              | Same as lat/long (longitude listed first) **(verified)**                         |
+### Primary Key Verification
 ```sql
 -- PK check
-SELECT COUNT(\*) AS total\_rows, COUNT(DISTINCT id) AS distinct\_ids
-FROM `bigquery-public-data.thelook\_ecommerce.users`;
-
--- How often is city missing?
-SELECT COUNTIF(city IS NULL) AS missing\_city, COUNT(\*) AS total\_users
-FROM `bigquery-public-data.thelook\_ecommerce.users`;
+SELECT COUNT(*) AS total_rows, COUNT(DISTINCT id) AS distinct_ids
+FROM `bigquery-public-data.thelook_ecommerce.users`;
 ```
 
-\---
+### Checking how often city column is missing
+```sql
+-- How often is city missing?
+SELECT COUNTIF(city IS NULL) AS missing_city, COUNT(*) AS total_users
+FROM `bigquery-public-data.thelook_ecommerce.users`;
+```
+The query above is not sufficient to verify this claim.
 
-## 4\. `products`
+Another query is written to check this claim:
+```sql
+-- City stored as the text 'null' (IS NULL misses these)
+SELECT
+  COUNTIF(LOWER(TRIM(city)) = 'null') AS text_null,
+  COUNTIF(TRIM(city) = '') AS empty_city,
+  COUNT(*) AS total_users
+FROM `bigquery-public-data.thelook_ecommerce.users`;
+```
+
+### Query to check if coordinates are shared (Added)
+```sql
+-- Are coordinates shared? (distinct points vs users)
+SELECT COUNT(*) AS users, COUNT(DISTINCT CONCAT(CAST(latitude AS STRING), ',', CAST(longitude AS STRING))) AS distinct_points
+FROM `bigquery-public-data.thelook_ecommerce.users`;
+```
+### Query to check `created_at` is account creation time (Added)
+
+```sql
+-- Is created_at the signup time? Count users whose first order is BEFORE their created_at (should be 0)
+SELECT COUNT(*) AS orders_before_signup
+FROM `bigquery-public-data.thelook_ecommerce.users` u
+JOIN (
+  SELECT user_id, MIN(created_at) AS first_order
+  FROM `bigquery-public-data.thelook_ecommerce.orders`
+  GROUP BY user_id
+) o ON u.id = o.user_id
+WHERE o.first_order < u.created_at;
+```
+
+### Query to check if `user_geom` matches `latitude/longitude` (Added)
+
+```sql
+-- How far apart are geom and lat/long, at most?
+SELECT
+  MAX(ABS(ST_Y(user_geom) - latitude)) AS max_lat_diff,
+  MAX(ABS(ST_X(user_geom) - longitude)) AS max_long_diff
+FROM `bigquery-public-data.thelook_ecommerce.users`;
+```
+### Verification (Dec 29, 2026)
+
+| AI claim                                             | Check                                         | Result                                                                                                                                 | Verdict                                                                                             |
+| ---------------------------------------------------- | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `id` is the primary key                              | Rows vs distinct IDs                          | result of `total_rows` and `distinct_ids` match                                                                                        | Confirmed                                                                                           |
+| `city` is often missing                              | Count nulls                                   | result of the second query comes as 989 of 100,000 users have text `null` as their city. (0.99%)                                       | Corrected: missing for only 0.99% of users, and stored as the text 'null', so `IS NULL` finds none. |
+| Coordinates are city/postal level, not exact address | Distinct points vs users                      | 16,349 distinct points for 100,000 users.                                                                                              | Confirmed                                                                                           |
+| `created_at` is account creation time                | First orders before signup                    | Result for the query is 0.                                                                                                             | Confirmed                                                                                           |
+| `user_geom` duplicates lat/long                      | Maximum Difference between geom and lat/long. | The difference between geom and lat/long are minute. (`max_lat_diff` =1.4210854715202004E-14, `max_long_diff`=2.842170943040401E-14  ) | Confirmed                                                                                           |
+| "Spain"/"España" duplicates; "Brasil" spelling       | Profiling counts                              | Both present                                                                                                                           | Confirmed                                                                                           |
+| `traffic_source` differs from `events`               | Profiling counts                              | Different value sets                                                                                                                   | Confirmed                                                                                           |
+| `age` is static                                      | Can't be checked with a query                 | n/a                                                                                                                                    | Kept as inferred                                                                                    |
+
+---
+
+## 4. `products`
 
 **Purpose:** the product catalogue: what is sold, its cost, list price and stocking warehouse.
 **Grain:** one row per product.
 **Primary key:** `id`
-**Foreign keys:** `distribution\_center\_id` → `distribution\_centers.id`
+**Foreign keys:** `distribution_center_id` → `distribution_centers.id`
 
-|Column|Data type|Meaning|Example or allowed values|Notes|
-|-|-|-|-|-|
-|`id`|INT64|Unique product ID|13842, 13928, 14115|PK|
-|`cost`|FLOAT64|Retailer's cost per unit **(inferred)**|2.5187499908497561|Float noise; about 40–45% of `retail\_price` in samples. Source for COGS|
-|`category`|STRING|Product category|26 values: Intimates (2,363), Jeans (1,999), Tops \& Tees (1,868), Fashion Hoodies \& Sweatshirts (1,866), Swim (1,798) ... Accessories (1,559) ... Clothing Sets (37)|Overlapping pairs: Socks / Socks \& Hosiery, Pants / Pants \& Capris, Suits / Suits \& Sport Coats|
-|`name`|STRING|Product name|Low Profile Dyed Cotton Twill Cap - Navy W39S55D|Includes colour and a style code; variants of one item are separate products|
-|`brand`|STRING|Brand|2,757 distinct values; e.g. MG, Allegra K (1,034), Calvin Klein (497)|**24 blank**; spelling and encoding problems (see risks)|
-|`retail\_price`|FLOAT64|List price **(inferred)**|6.25, 5.9499998092651367|Float noise|
-|`department`|STRING|Department|Women (15,989), Men (13,131)||
-|`sku`|STRING|Stock-keeping unit code|EBD58B8A3F1D72F4206201DA62FB1204|32-character hex code, likely a generated hash **(inferred)**; should be unique|
-|`distribution\_center\_id`|INT64|Warehouse that stocks it|1 (Memphis TN)|FK → `distribution\_centers.id`|
+| Column                   | Data type | Meaning                                 | Example or allowed values                                                                                                                                            | Notes                                                                                                                                                      |
+| ------------------------ | --------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                     | INT64     | Unique product ID                       | 13842, 13928, 14115                                                                                                                                                  | PK                                                                                                                                                         |
+| `cost`                   | FLOAT64   | Retailer's cost per unit **(inferred)** | 2.5187499908497561                                                                                                                                                   | Corrected:  Cost averages 48.9% of retail price → gross margin ≈ 51% per item.<br>- Cost ranges from 33% to 67% of price → margins range from ≈33% to ≈67% |
+| `category`               | STRING    | Product category                        | 26 values: Intimates (2,363), Jeans (1,999), Tops & Tees (1,868), Fashion Hoodies & Sweatshirts (1,866), Swim (1,798) ... Accessories (1,559) ... Clothing Sets (37) | Overlapping pairs: Socks / Socks & Hosiery, Pants / Pants & Capris, Suits / Suits & Sport Coats                                                            |
+| `name`                   | STRING    | Product name                            | Low Profile Dyed Cotton Twill Cap - Navy W39S55D                                                                                                                     | Includes colour and a style code; variants of one item are separate products                                                                               |
+| `brand`                  | STRING    | Brand                                   | 2,757 distinct values; e.g. MG, Allegra K (1,034), Calvin Klein (497)                                                                                                | **24 NULL**; (verified)                                                                                                                                    |
+| `retail_price`           | FLOAT64   | List price **(inferred)**               | 6.25, 5.9499998092651367                                                                                                                                             | Float noise                                                                                                                                                |
+| `department`             | STRING    | Department                              | Women (15,989), Men (13,131)                                                                                                                                         |                                                                                                                                                            |
+| `sku`                    | STRING    | Stock-keeping unit code                 | EBD58B8A3F1D72F4206201DA62FB1204                                                                                                                                     | Unique 32-character hex code, likely a generated hash **(verified)**                                                                                       |
+| `distribution_center_id` | INT64     | Warehouse that stocks it                | 1 (Memphis TN)                                                                                                                                                       | FK → `distribution_centers.id`                                                                                                                             |
+### Primary Key Verification
 
 ```sql
 -- PK check (also checks sku uniqueness)
-SELECT COUNT(\*) AS total\_rows, COUNT(DISTINCT id) AS distinct\_ids, COUNT(DISTINCT sku) AS distinct\_skus
-FROM `bigquery-public-data.thelook\_ecommerce.products`;
-
--- FK check: should return 0
-SELECT COUNT(\*) FROM `bigquery-public-data.thelook\_ecommerce.products` p
-LEFT JOIN `bigquery-public-data.thelook\_ecommerce.distribution\_centers` dc ON p.distribution\_center\_id = dc.id
-WHERE dc.id IS NULL;
-
--- Cost vs price: is cost ever above retail price?
-SELECT COUNTIF(cost > retail\_price) AS cost\_above\_price,
-       ROUND(AVG(cost / retail\_price), 3) AS avg\_cost\_ratio
-FROM `bigquery-public-data.thelook\_ecommerce.products`;
+SELECT COUNT(*) AS total_rows, COUNT(DISTINCT id) AS distinct_ids, COUNT(DISTINCT sku) AS distinct_skus
+FROM `bigquery-public-data.thelook_ecommerce.products`;
 ```
 
-\---
+### Foreign Key Verification
+```sql
+-- FK check: should return 0
+SELECT COUNT(*) FROM `bigquery-public-data.thelook_ecommerce.products` p
+LEFT JOIN `bigquery-public-data.thelook_ecommerce.distribution_centers` dc ON p.distribution_center_id = dc.id
+WHERE dc.id IS NULL;
+```
 
-## 5\. `inventory\_items`
+### Cost is 40-45% of `retail_price`
+```sql
+-- Cost vs price: is cost ever above retail price?
+SELECT COUNTIF(cost > retail_price) AS cost_above_price,
+       ROUND(AVG(cost / retail_price), 3) AS avg_cost_ratio
+FROM `bigquery-public-data.thelook_ecommerce.products`;
+```
+
+### Verification Table (Dec 29, 2026)
+
+| AI claim                                                                  | Check                           | Result                                            | Verdict                 |
+| ------------------------------------------------------------------------- | ------------------------------- | ------------------------------------------------- | ----------------------- |
+| `id` is the primary key                                                   | Rows vs distinct IDs            | result of `total_rows`, and `distinct_ids` match  | Confirmed               |
+| `distribution_center_id` is the foreign key for `distribution_centers.id` | No orphan products.             | The result is 0                                   | Confirmed.              |
+| Cost is 40–45% of retail price                                            | Cost ratio across all products  | Avg 48.9%, range 33–67% (Key FIndings #5)         | Corrected: margin ≈ 51% |
+| Cost never exceeds price                                                  | `cost_above_price` query        | query results in 0                                | Confirmed               |
+| `sku` is unique per product                                               | Rows vs distinct skus           | result of `total_rows`, and `distinct_skus` match | Confirmed               |
+| 24 blank brands                                                           | NULL vs empty (key finding #8)  | 24 NULL, 0 empty                                  | Confirmed: true NULLs   |
+| Near-zero prices exist                                                    | Items under $1 (key finding #4) | $0.02 min, 20 items; catalogue prices             | Confirmed, minor impact |
+| Overlapping categories (Socks / Socks & Hosiery, etc.)                    | Profiling counts                | Pairs present                                     | Confirmed               |
+
+---
+## 5. `inventory_items`
 
 **Purpose:** every physical unit of stock received into a warehouse, and when it sold (if it did).
 **Grain:** one row per physical inventory unit.
 **Primary key:** `id`
-**Foreign keys:** `product\_id` → `products.id`; `product\_distribution\_center\_id` → `distribution\_centers.id`
+**Foreign keys:** `product_id` → `products.id`; `product_distribution_center_id` → `distribution_centers.id`
 
-|Column|Data type|Meaning|Example or allowed values|Notes|
-|-|-|-|-|-|
-|`id`|INT64|Unique inventory-unit ID|36682, 36683, 162709|PK|
-|`product\_id`|INT64|Product this unit is|13844|FK → `products.id`; many units per product (confirmed)|
-|`created\_at`|TIMESTAMP|When the unit entered stock **(inferred)**|2025-08-22 03:32:00 UTC||
-|`sold\_at`|TIMESTAMP|When the unit sold|2026-10-23 05:20:53 UTC|**Null = unsold** (confirmed: unit 36683, in stock since Aug 2025). Sold samples sold 16 and 31 days after arrival|
-|`cost`|FLOAT64|Cost of this unit|2.7680398976188529|Identical across the three units of product 13844, so likely equals `products.cost` **(inferred)**|
-|`product\_category`|STRING|Copy of `products.category`|Accessories|Denormalized|
-|`product\_name`|STRING|Copy of `products.name`|(ONE) 1 Satin Headband|Denormalized|
-|`product\_brand`|STRING|Copy of `products.brand`|Funny Girl Designs|Denormalized; **414 blank**|
-|`product\_retail\_price`|FLOAT64|Copy of `products.retail\_price`|6.9899997711181641|Denormalized; float noise|
-|`product\_department`|STRING|Copy of `products.department`|Women; Men (243,595), Women (243,499)|Denormalized|
-|`product\_sku`|STRING|Copy of `products.sku`|2A3E953A5E3D81E67945BCE5519F84C8|Denormalized|
-|`product\_distribution\_center\_id`|INT64|Copy of `products.distribution\_center\_id`|7 (Philadelphia PA)|Denormalized; FK → `distribution\_centers.id`|
+| Column                           | Data type | Meaning                                    | Example or allowed values             | Notes                                                       |
+| -------------------------------- | --------- | ------------------------------------------ | ------------------------------------- | ----------------------------------------------------------- |
+| `id`                             | INT64     | Unique inventory-unit ID                   | 36682, 36683, 162709                  | PK                                                          |
+| `product_id`                     | INT64     | Product this unit is                       | 13844                                 | FK → `products.id`; many units per product **(verified)**   |
+| `created_at`                     | TIMESTAMP | When the unit entered stock **(inferred)** | 2025-08-22 03:32:00 UTC               |                                                             |
+| `sold_at`                        | TIMESTAMP | When the unit sold                         | 2026-10-23 05:20:53 UTC               | **Null = unsold** (**verified:** 63% of units unsold)       |
+| `cost`                           | FLOAT64   | Cost of this unit                          | 2.7680398976188529                    | Equals `products.cost` **(verified)**                       |
+| `product_category`               | STRING    | Copy of `products.category`                | Accessories                           | Denormalized **(verified)**                                 |
+| `product_name`                   | STRING    | Copy of `products.name`                    | (ONE) 1 Satin Headband                | Denormalized **(verified)**                                 |
+| `product_brand`                  | STRING    | Copy of `products.brand`                   | Funny Girl Designs                    | Denormalized; **414 empty strings**                         |
+| `product_retail_price`           | FLOAT64   | Copy of `products.retail_price`            | 6.9899997711181641                    | Denormalized; float noise **(verified)**                    |
+| `product_department`             | STRING    | Copy of `products.department`              | Women; Men (243,595), Women (243,499) | Denormalized **(verified)**                                 |
+| `product_sku`                    | STRING    | Copy of `products.sku`                     | 2A3E953A5E3D81E67945BCE5519F84C8      | Denormalized **(verified)**                                 |
+| `product_distribution_center_id` | INT64     | Copy of `products.distribution_center_id`  | 7 (Philadelphia PA)                   | Denormalized; FK → `distribution_centers.id` **(verified)** |
 
 Notes:
 
-* `sold\_at` − `created\_at` = days in stock. That feeds inventory turnover and stock-aging analysis.
-* Stock on hand at any date = units with `created\_at` ≤ that date and (`sold\_at` is null or after it). This is the semi-additive measure for the design brief **(inferred method)**.
+* `sold_at` − `created_at` = days in stock. That feeds inventory turnover and stock-aging analysis.
+* Stock on hand at any date = units with `created_at` ≤ that date and (`sold_at` is null or after it). This is the semi-additive measure for the design brief **(inferred method)**.
 
+### Primary Key Verification
 ```sql
 -- PK check
-SELECT COUNT(\*) AS total\_rows, COUNT(DISTINCT id) AS distinct\_ids
-FROM `bigquery-public-data.thelook\_ecommerce.inventory\_items`;
-
--- FK check: should return 0
-SELECT COUNT(\*) FROM `bigquery-public-data.thelook\_ecommerce.inventory\_items` ii
-LEFT JOIN `bigquery-public-data.thelook\_ecommerce.products` p ON ii.product\_id = p.id
-WHERE p.id IS NULL;
-
--- Do the copied columns match products? Should return 0
-SELECT COUNT(\*) FROM `bigquery-public-data.thelook\_ecommerce.inventory\_items` ii
-JOIN `bigquery-public-data.thelook\_ecommerce.products` p ON ii.product\_id = p.id
-WHERE ii.cost != p.cost
-   OR ii.product\_category != p.category
-   OR ii.product\_distribution\_center\_id != p.distribution\_center\_id;
-
--- Sold vs unsold units
-SELECT COUNTIF(sold\_at IS NULL) AS unsold, COUNTIF(sold\_at IS NOT NULL) AS sold
-FROM `bigquery-public-data.thelook\_ecommerce.inventory\_items`;
-
--- Does every sold unit appear in order\_items? (compare with sold count above)
-SELECT COUNT(DISTINCT inventory\_item\_id) AS units\_in\_order\_items
-FROM `bigquery-public-data.thelook\_ecommerce.order\_items`;
+SELECT COUNT(*) AS total_rows, COUNT(DISTINCT id) AS distinct_ids
+FROM `bigquery-public-data.thelook_ecommerce.inventory_items`;
 ```
 
-\---
+### Foreign Key Verification
 
-## 6\. `distribution\_centers`
+#### Foreign Key Check for `product_id`
+```sql
+-- FK check: should return 0
+SELECT COUNT(*) FROM `bigquery-public-data.thelook_ecommerce.inventory_items` ii
+LEFT JOIN `bigquery-public-data.thelook_ecommerce.products` p ON ii.product_id = p.id
+WHERE p.id IS NULL;
+```
+
+#### Check to verify copied columns match products
+```sql
+-- Remaining copied columns match products? (should be 0)
+SELECT COUNT(*) AS mismatches
+FROM `bigquery-public-data.thelook_ecommerce.inventory_items` ii
+JOIN `bigquery-public-data.thelook_ecommerce.products` p ON ii.product_id = p.id
+WHERE ii.product_name != p.name
+   OR ii.product_brand != p.brand
+   OR ii.product_retail_price != p.retail_price
+   OR ii.product_department != p.department
+   OR ii.product_sku != p.sku;
+```
+**Result**: 0 mismatches
+
+#### Empty string and NULL in `product_brand` column check
+```sql
+-- Blank brands: NULL or empty string?
+SELECT COUNTIF(product_brand IS NULL) AS null_brand,
+       COUNTIF(TRIM(product_brand) = '') AS empty_brand
+FROM `bigquery-public-data.thelook_ecommerce.inventory_items`;
+```
+**Result:** 0 NULL, 414 empty strings.
+### Verification Table (Dec 29, 2026)
+
+| AI claim                                                                           | Check                                                                            | Result                       | Verdict                                                       |
+| ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------- |
+| `id` is the primary key                                                            | Rows vs distinct IDs                                                             | rows and distinct ids match  | Confirmed                                                     |
+| `product_id` is an FK to `products`                                                | Orphan units (no matching product)                                               | results in 0                 | Confirmed                                                     |
+| `cost` equals `products.cost`                                                      | key finding #6                                                                   | 0 mismatches                 | Confirmed                                                     |
+| Category and warehouse copies match `products`                                     | key finding #6                                                                   | 0 mismatches                 | Confirmed                                                     |
+| Other copied columns (name, brand, retail price, department, SKU) match `products` | Extended copy check                                                              | 0 mismatches                 | Confirmed                                                     |
+| `product_distribution_center_id` is an FK to `distribution_centers`                | Matches `products.distribution_center_id` (0 mismatches), which is a verified FK | 0 mismatches                 | Confirmed                                                     |
+| Null `sold_at` = unsold; most stock never sells                                    | Sold vs unsold (key finding #7)                                                  | 309,825 unsold, 182,102 sold | Confirmed: 63% unsold                                         |
+| Every sold unit appears in `order_items`                                           | Sold count vs distinct units in `order_items`                                    | 182,102 = 182,102            | Confirmed                                                     |
+| 414 blank brands                                                                   | NULL vs empty string                                                             | 0 NULL, 414 empty strings    | Confirmed: stored as empty strings, unlike `products` (NULL). |
+
+
+---
+## 6. `distribution_centers`
 
 **Purpose:** the retailer's warehouses.
 **Grain:** one row per warehouse.
 **Primary key:** `id`
 **Foreign keys:** none
 
-|Column|Data type|Meaning|Example or allowed values|Notes|
-|-|-|-|-|-|
-|`id`|INT64|Warehouse ID|1–10|PK|
-|`name`|STRING|City and state|1 Memphis TN, 2 Chicago IL, 3 Houston TX, 4 Los Angeles CA, 5 New Orleans LA, 6 Port Authority of New York/New Jersey NY/NJ, 7 Philadelphia PA, 8 Mobile AL, 9 Charleston SC, 10 Savannah GA|All in the US|
-|`latitude`|FLOAT64|Latitude|35.1174 (Memphis)||
-|`longitude`|FLOAT64|Longitude|-89.9711 (Memphis)||
-|`distribution\_center\_geom`|GEOGRAPHY|Location as a point|POINT(-89.9711 35.1174)|Same as lat/long|
+| Column                     | Data type | Meaning             | Example or allowed values                                                                                                                                                                    | Notes            |
+| -------------------------- | --------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `id`                       | INT64     | Warehouse ID        | 1–10                                                                                                                                                                                         | PK               |
+| `name`                     | STRING    | City and state      | 1 Memphis TN, 2 Chicago IL, 3 Houston TX, 4 Los Angeles CA, 5 New Orleans LA, 6 Port Authority of New York/New Jersey NY/NJ, 7 Philadelphia PA, 8 Mobile AL, 9 Charleston SC, 10 Savannah GA | All in the US    |
+| `latitude`                 | FLOAT64   | Latitude            | 35.1174 (Memphis)                                                                                                                                                                            |                  |
+| `longitude`                | FLOAT64   | Longitude           | -89.9711 (Memphis)                                                                                                                                                                           |                  |
+| `distribution_center_geom` | GEOGRAPHY | Location as a point | POINT(-89.9711 35.1174)                                                                                                                                                                      | Same as lat/long |
 
+### Primary Key Verification
 ```sql
 -- PK check
-SELECT COUNT(\*) AS total\_rows, COUNT(DISTINCT id) AS distinct\_ids
-FROM `bigquery-public-data.thelook\_ecommerce.distribution\_centers`;
+SELECT COUNT(*) AS total_rows, COUNT(DISTINCT id) AS distinct_ids
+FROM `bigquery-public-data.thelook_ecommerce.distribution_centers`;
 ```
+### Verification Table(Dec 29, 2026)
 
-\---
+| AI claim                                       | Check                                        | Result                                     | Verdict    |
+| ---------------------------------------------- | -------------------------------------------- | ------------------------------------------ | ---------- |
+| `id` is the primary key                        | Profiling: all 10 rows, IDs 1–10, no repeats | 10 rows, 10 distinct IDs                   | Confirmed  |
+| All warehouses are in the US                   | Profiling: full table viewed                 | All 10 US cities                           | Confirmed  |
+| `distribution_center_geom` duplicates lat/long | Profiling: full table viewed                 | POINT values match lat/long in all 10 rows |  Confirmed |
 
-## 7\. `events`
+---
+## 7. `events`
 
 **Purpose:** website clickstream: every page view, cart action, purchase and cancellation.
 **Grain:** one row per website event.
 **Primary key:** `id`
-**Foreign keys:** `user\_id` → `users.id` (optional: null for anonymous visitors)
+**Foreign keys:** `user_id` → `users.id` 
 
-|Column|Data type|Meaning|Example or allowed values|Notes|
-|-|-|-|-|-|
-|`id`|INT64|Unique event ID|1658349, 1787760|PK|
-|`user\_id`|INT64|Logged-in customer, if any|(null in all samples)|**Anonymous visitors have no user** (confirmed in sample)|
-|`sequence\_number`|INT64|Step number within the session **(inferred)**|3||
-|`session\_id`|STRING|Browsing session ID|00b272b0-9ec0-4ba9-a77e-2f4488129292|UUID; group by this for funnels|
-|`created\_at`|TIMESTAMP|When the event happened|2019-07-22 06:03:00 UTC|Goes back to 2019|
-|`ip\_address`|STRING|Visitor IP|146.141.169.156|Synthetic personal data|
-|`city`|STRING|Visitor city|Sapporo, São Paulo|Accented characters present|
-|`state`|STRING|Visitor state or province|Hokkaido, São Paulo||
-|`postal\_code`|STRING|Visitor postal code|005-0041, 02220-000|International formats|
-|`browser`|STRING|Browser|Chrome (1,210,608), Safari (485,374), Firefox (481,450), Other (122,099), IE (119,846)||
-|`traffic\_source`|STRING|Channel for this visit **(inferred)**|Email (1,088,149), Adwords (726,928), Facebook (242,273), YouTube (241,173), Organic (120,854)|**Different values from `users.traffic\_source`**|
-|`uri`|STRING|Page path|/cancel|Matches `event\_type` in samples|
-|`event\_type`|STRING|Action taken|product (842,193), department (592,399), cart (592,030), purchase (180,609), cancel (124,763), home (87,383)|Funnel: home → department → product → cart → purchase|
+| Column            | Data type | Meaning                                       | Example or allowed values                                                                                    | Notes                                                                                                          |
+| ----------------- | --------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `id`              | INT64     | Unique event ID                               | 1658349, 1787760                                                                                             | PK                                                                                                             |
+| `user_id`         | INT64     | Logged-in customer, if any                    | 1, 13                                                                                                        | Null for anonymous visitors (46% of events) **(verified)**; every non-null ID exists in `users` **(verified)** |
+| `sequence_number` | INT64     | Step number within the session **(inferred)** | 3                                                                                                            |                                                                                                                |
+| `session_id`      | STRING    | Browsing session ID                           | 00b272b0-9ec0-4ba9-a77e-2f4488129292                                                                         | UUID; group by this for funnels                                                                                |
+| `created_at`      | TIMESTAMP | When the event happened                       | 2019-07-22 06:03:00 UTC                                                                                      | Goes back to 2019                                                                                              |
+| `ip_address`      | STRING    | Visitor IP                                    | 146.141.169.156                                                                                              | Synthetic personal data                                                                                        |
+| `city`            | STRING    | Visitor city                                  | Sapporo, São Paulo                                                                                           | Accented characters present                                                                                    |
+| `state`           | STRING    | Visitor state or province                     | Hokkaido, São Paulo                                                                                          |                                                                                                                |
+| `postal_code`     | STRING    | Visitor postal code                           | 005-0041, 02220-000                                                                                          | International formats                                                                                          |
+| `browser`         | STRING    | Browser                                       | Chrome (1,210,608), Safari (485,374), Firefox (481,450), Other (122,099), IE (119,846)                       |                                                                                                                |
+| `traffic_source`  | STRING    | Channel for this visit **(inferred)**         | Email (1,088,149), Adwords (726,928), Facebook (242,273), YouTube (241,173), Organic (120,854)               | **Different values from `users.traffic_source`**                                                               |
+| `uri`             | STRING    | Page path                                     | /cancel                                                                                                      | Matches `event_type` in samples **(verified)**                                                                 |
+| `event_type`      | STRING    | Action taken                                  | product (842,193), department (592,399), cart (592,030), purchase (180,609), cancel (124,763), home (87,383) | Funnel: home → department → product → cart → purchase                                                          |
 
-⚠️ **GAP:** all three samples are anonymous `cancel` events, so logged-in sessions and other event types aren't shown.
-
+### Primary Key Verification
 ```sql
 -- PK check
-SELECT COUNT(\*) AS total\_rows, COUNT(DISTINCT id) AS distinct\_ids
-FROM `bigquery-public-data.thelook\_ecommerce.events`;
-
--- Anonymous events, and orphan user IDs (second number should be 0)
-SELECT
-  COUNTIF(e.user\_id IS NULL) AS anonymous\_events,
-  COUNTIF(e.user\_id IS NOT NULL AND u.id IS NULL) AS orphan\_events
-FROM `bigquery-public-data.thelook\_ecommerce.events` e
-LEFT JOIN `bigquery-public-data.thelook\_ecommerce.users` u ON e.user\_id = u.id;
+SELECT COUNT(*) AS total_rows, COUNT(DISTINCT id) AS distinct_ids
+FROM `bigquery-public-data.thelook_ecommerce.events`;
 ```
 
-\---
+### Anonymous visitors have null as `user_id`
+```sql
+-- Anonymous events, and orphan user IDs (second number should be 0)
+SELECT
+  COUNTIF(e.user_id IS NULL) AS anonymous_events,
+  COUNTIF(e.user_id IS NOT NULL AND u.id IS NULL) AS orphan_events
+FROM `bigquery-public-data.thelook_ecommerce.events` e
+LEFT JOIN `bigquery-public-data.thelook_ecommerce.users` u ON e.user_id = u.id;
+```
 
-## 8\. Relationships
+### `uri` Verification
+```sql
+-- Does uri always match event_type? (should be 0)
+SELECT COUNT(*) AS uri_mismatches
+FROM `bigquery-public-data.thelook_ecommerce.events`
+WHERE event_type != 'home'
+  AND uri NOT LIKE CONCAT('%', event_type, '%');
+```
+### Verification Table (Dec 29, 2026)
 
-|From (many side)|To (one side)|Cardinality|Notes|
-|-|-|-|-|
-|`orders.user\_id`|`users.id`|many-to-one|One customer, many orders|
-|`order\_items.order\_id`|`orders.order\_id`|many-to-one|One order, 1+ items|
-|`order\_items.user\_id`|`users.id`|many-to-one|Shortcut; same customer as the order|
-|`order\_items.product\_id`|`products.id`|many-to-one|Same product in many orders (e.g. 14235)|
-|`order\_items.inventory\_item\_id`|`inventory\_items.id`|one-to-one **(inferred)**|Each unit sold once; verify|
-|`inventory\_items.product\_id`|`products.id`|many-to-one|Confirmed: 3 units of product 13844|
-|`products.distribution\_center\_id`|`distribution\_centers.id`|many-to-one||
-|`inventory\_items.product\_distribution\_center\_id`|`distribution\_centers.id`|many-to-one|Duplicate path; use `products`|
-|`events.user\_id`|`users.id`|many-to-one (optional)|Anonymous events have no user|
+| AI claim                                                     | Check                                                            | Result                              | Verdict                                                 |
+| ------------------------------------------------------------ | ---------------------------------------------------------------- | ----------------------------------- | ------------------------------------------------------- |
+| `id` is the primary key                                      | Rows vs distinct IDs                                             | rows and distinct ids match         | Confirmed                                               |
+| Anonymous visitors have a null `user_id`                     | Count null `user_id`                                             | 1,124,767 of 2,423,385 events (46%) | Confirmed                                               |
+| Non-null `user_id` exists in `users`                         | Orphan user IDs                                                  | 0                                   | Confirmed                                               |
+| One `purchase` event per item sold                           | Purchase events vs `order_items` rows (checked in `order_items`) | Equal (Dec 28)                      | Confirmed                                               |
+| `traffic_source` differs from `users.traffic_source`         | Profiling counts                                                 | Different value sets                | Confirmed                                               |
+| Funnel stages: home → department → product → cart → purchase | Profiling: `event_type` values                                   | 6 values incl. cancel               | Confirmed (values); order through a session is inferred |
+| `sequence_number` = step within session                      | Not checked                                                      | n/a                                 | Kept as inferred                                        |
 
-**Proposed star schema:** `order\_items` as the central fact (grain: one item sold); dimensions `users`, `products`, `distribution\_centers` and a generated date table; `orders` folded into the fact as order-level attributes. `inventory\_items` (stock) and `events` (funnel) stay as separate facts.
+---
+## 8. Relationships
 
-\---
+| From (many side)                                 | To (one side)             | Cardinality               | Notes                                                                      |
+| ------------------------------------------------ | ------------------------- | ------------------------- | -------------------------------------------------------------------------- |
+| `orders.user_id`                                 | `users.id`                | many-to-one               | One customer, many orders                                                  |
+| `order_items.order_id`                           | `orders.order_id`         | many-to-one               | One order, 1+ items                                                        |
+| `order_items.user_id`                            | `users.id`                | many-to-one               | Shortcut; same customer as the order                                       |
+| `order_items.product_id`                         | `products.id`             | many-to-one               | Same product in many orders (e.g. 14235)                                   |
+| `order_items.inventory_item_id`                  | `inventory_items.id`      | one-to-one **(verified)** | Each unit sold once; verify                                                |
+| `inventory_items.product_id`                     | `products.id`             | many-to-one               | Many units per product **(verified FK)**                                   |
+| `products.distribution_center_id`                | `distribution_centers.id` | many-to-one               |                                                                            |
+| `inventory_items.product_distribution_center_id` | `distribution_centers.id` | many-to-one               | Duplicate path; use `products`                                             |
+| `events.user_id`                                 | `users.id`                | many-to-one (optional)    | nonymous events have no user: 46% of events **(verified)**; no orphan IDs. |
 
-## 9\. Denormalized or duplicated columns
+**Proposed star schema:** `order_items` as the central fact (grain: one item sold); dimensions `users`, `products`, `distribution_centers` and a generated date table; `orders` folded into the fact as order-level attributes. `inventory_items` (stock) and `events` (funnel) stay as separate facts.
 
-|Duplicated column(s)|Found in|Source of truth|Why it matters|
-|-|-|-|-|
-|`product\_category`, `product\_name`, `product\_brand`, `product\_retail\_price`, `product\_department`, `product\_sku`, `product\_distribution\_center\_id`|`inventory\_items`|`products`|Join to `products` for attributes; check the copies match|
-|`cost`|`inventory\_items` and `products`|`products.cost` (matches in sample; verify for all rows)|Decides how COGS is calculated|
-|`gender`|`orders` and `users`|`users.gender`|Use the customer dimension|
-|`user\_id`|`order\_items` and `orders`|`orders.user\_id`|Verify they always agree|
-|`status`, `created\_at`, `shipped\_at`, `delivered\_at`, `returned\_at`|`orders` and `order\_items`|`order\_items` for item-level; `orders` for order-level|Mixing levels double-counts or misstates returns|
-|`latitude` + `longitude` vs `user\_geom` / `distribution\_center\_geom`|`users`, `distribution\_centers`|Either|Use lat/long in Power BI|
+---
 
-\---
+## 9. Denormalized or duplicated columns
 
+| Duplicated column(s)                                                                                                                               | Found in                         | Source of truth                                                                                                         | Why it matters                                            |
+| -------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| `product_category`, `product_name`, `product_brand`, `product_retail_price`, `product_department`, `product_sku`, `product_distribution_center_id` | `inventory_items`                | copies match **(verified: 0 mismatches)**; missing brands are NULL in `products` but empty strings in `inventory_items` | Join to `products` for attributes; check the copies match |
+| `cost`                                                                                                                                             | `inventory_items` and `products` | `products.cost` matches for all rows **(verified)**                                                                     | Decides how COGS is calculated                            |
+| `gender`                                                                                                                                           | `orders` and `users`             | `users.gender`**(verified: 0 mismatches)**                                                                              | Use the customer dimension                                |
+| `user_id`                                                                                                                                          | `order_items` and `orders`       | `orders.user_id`                                                                                                        | Always agree **(verified)**                               |
+| `status`, `created_at`, `shipped_at`, `delivered_at`, `returned_at`                                                                                | `orders` and `order_items`       | `order_items` for item-level; `orders` for order-level; `Status` always matches between the two **(verified)**          | Mixing levels double-counts or misstates returns          |
+| `latitude` + `longitude` vs `user_geom` / `distribution_center_geom`                                                                               | `users`, `distribution_centers`  | Identical apart from float noise (~10⁻¹⁴) **(verified)**                                                                | Use lat/long in Power BI                                  |
+
+---
+## 10. Data-quality risks
+
+**Inconsistent text values**
+
+* `users.country`: "Spain" (4,055) and "España" (2) are one country; "Brasil" is the Portuguese spelling. Standardize before grouping.
+* Traffic sources: `users` uses Search / Organic / Facebook / Email / Display; `events` uses Email / Adwords / Facebook / YouTube / Organic. Don't compare them without a mapping.
+* Brands: 24 `NULL` in `products` and 414 empty strings (`''`) in `inventory_items`. Case and punctuation variants ("HUGO BOSS" / "Hugo Boss", "Sons Of Anarchy" / "Sons of Anarchy", "Joe's Jeans" / "Joes Jeans", "Corset Story" / "Corset-story", "STATE O MAINE" / "State O Maine", "Blue Star Inc" / "Blue Star Inc.", "LA Idol" / "L.A. Idol" / "LA IDOL"). Encoding errors (`Croft & BarrowÂ®`, `Bianca NygÃ¥rd`, `89th &#x0026; Madison`).
+* Categories: near-duplicates (Socks / Socks & Hosiery, Pants / Pants & Capris, Suits / Suits & Sport Coats).
+
+**Money columns**
+
+* `sale_price`, `cost`, `retail_price` and `product_retail_price` are all FLOAT64 with floating-point noise. Round to 2 decimals or cast to NUMERIC before summing.
+* 20 items under $1 (0.01%); these are catalogue prices, kept **(verified)**
+* Currency is never stated; USD **(assumed)**.
+* 53.7% of sale prices carry float noise **(verified)**
+* No discounts: every item sells at list price **(verified)**
+
+**Expected nulls (handle, don't "fix")**
+
+* Lifecycle rule: (Processing → Shipped → Complete → Returned; Cancelled has no dates) **(verified)**
+* `inventory_items.sold_at`: null = unsold (confirmed).
+* `events.user_id`: null = anonymous visitor (confirmed).
+* `users.city`: 989 users (0.99%) have the **text "null"**; `IS NULL` finds none **(verified)**.
+
+**Double-counting traps**
+
+* Joining `orders` to `order_items` and then summing order-level columns (e.g. `num_of_item`) multiplies them. Aggregate at one grain only.
+* Status exists at two levels. Count returns from `order_items.status = 'Returned'`.
+* Cancelled items still have a `sale_price` (confirmed). Define which statuses count as revenue before building measures.
+* $2.71M (24.9%) of `sale_price` comes from Cancelled and Returned items **(verified)**
+* Joining `events` to orders fans out to many rows. Keep clickstream separate.
+
+**Geography**
+
+* User coordinates look city or postal level (16,349 distinct points for 100,000 users **(verified)**).
+* All 10 warehouses are in the US, but about 78% of customers are outside it (China alone is 34%).
+
+**Time**
+
+* Timestamps span 2019–2026. The data is synthetic and regenerated, so check `MAX(created_at)` vs `CURRENT_TIMESTAMP()`. No future-dated orders (latest ~3h before query time) **(verified)**.
+* theLook is regenerated: counts and statuses change between runs (Returned items fell from 18,263 to 18,081).
+* Data is near-real-time (latest order ~3 hours old), so counts change within hours. Work from a frozen copy
+
+---
+## 11.  Filling in the information Gap
+
+| Gap                                              | Status                                                                                     |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| Order and item timestamps by status              | Closed: lifecycle verified (sections 1–2)                                                  |
+| Currency                                         | ⚠️ Assumed USD (prices never vary by country)                                              |
+| Discounts                                        | Closed: none (sale price = list price)                                                     |
+| `inventory_items.cost` = `products.cost`         | Closed: 0 mismatches                                                                       |
+| How often `users.city` is missing                | Closed: 0.99%, stored as text "null"                                                       |
+| `users.created_at` meaning                       | Closed: no orders before signup                                                            |
+| `events.user_id` fill rate                       | Closed: 46% anonymous                                                                      |
+| `users.traffic_source` meaning (signup channel?) | ⏳ Open: inferred                                                                           |
+| `sequence_number` meaning                        | ⏳ Open: inferred                                                                           |
+| `users.age` static over time                     | ⏳ Open: can't verify with a query                                                          |
+| Future-dated rows                                | Closed: latest order 3h before query time (Dec 30, 00:35 UTC); data updates near-real-time |
